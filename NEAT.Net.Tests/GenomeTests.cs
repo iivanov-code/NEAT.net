@@ -77,6 +77,66 @@ namespace NEAT.Net.Tests
             Assert.Equal(first.CompatibilityDistance(second), second.CompatibilityDistance(first), 4);
         }
 
+        /// <summary>
+        /// The distance merges the sorted innovation numbers; it must count and add exactly what lining the genes up with
+        /// a union of the keys in ascending order does, the way it was computed before
+        /// </summary>
+        [Fact]
+        public void CompatibilityDistance_IsBitIdenticalToAligningTheUnionOfInnovations()
+        {
+            using var seed = new SeededRandom(3);
+            var generator = new InnovationGenerator();
+            var genomes = Enumerable.Range(0, 12).Select(_ => (IGenome)Genome.CreateMinimal(3, 2, generator)).ToList();
+            var types = new[] { MutationType.Node, MutationType.Connection, MutationType.AllConnections, MutationType.RemoveConnection };
+            var random = new System.Random(5);
+            for (int round = 0; round < 15; round++)
+            {
+                foreach (IGenome genome in genomes) genome.Mutate(types[random.Next(types.Length)], generator);
+            }
+
+            foreach (IGenome first in genomes)
+            {
+                foreach (IGenome second in genomes)
+                {
+                    Assert.Equal(ReferenceDistance(first, second), first.CompatibilityDistance(second));
+                }
+            }
+        }
+
+        private static float ReferenceDistance(IGenome first, IGenome second)
+        {
+            long firstMax = first.Connections.Count > 0 ? first.Connections.Keys.Max() : -1;
+            long secondMax = second.Connections.Count > 0 ? second.Connections.Keys.Max() : -1;
+            int matching = 0, disjoint = 0, excess = 0;
+            float weights = 0f;
+            foreach (uint innovation in first.Connections.Keys.Union(second.Connections.Keys).OrderBy(x => x))
+            {
+                bool inFirst = first.Connections.TryGetValue(innovation, out IConnectionGene a), inSecond = second.Connections.TryGetValue(innovation, out IConnectionGene b);
+                if (inFirst && inSecond)
+                {
+                    matching++;
+                    weights += System.Math.Abs(a.Weight - b.Weight);
+                }
+                else if (innovation > (inFirst ? secondMax : firstMax)) excess++;
+                else disjoint++;
+            }
+
+            var settings = new NeatSettings();
+            int genes = System.Math.Max(first.Connections.Count, second.Connections.Count);
+            if (genes < settings.SmallGenomeSize) genes = 1;
+            float distance = (settings.ExcessCoefficient * excess / genes) + (settings.DisjointCoefficient * disjoint / genes)
+                             + (settings.WeightDifferenceCoefficient * (matching > 0 ? weights / matching : 0f));
+            if (settings.ActivationDifferenceCoefficient > 0)
+            {
+                int different = first.Nodes.Values.Count(x => second.Nodes.TryGetValue(x.Innovation, out INodeGene node) && node.Activation != x.Activation);
+                int nodes = System.Math.Max(first.Nodes.Count, second.Nodes.Count);
+                if (nodes < settings.SmallGenomeSize) nodes = 1;
+                distance += settings.ActivationDifferenceCoefficient * different / nodes;
+            }
+
+            return distance;
+        }
+
         [Fact]
         public void CompatibilityDistance_HandlesGenomesWithoutConnections()
         {

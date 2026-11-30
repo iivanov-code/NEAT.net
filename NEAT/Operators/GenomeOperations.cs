@@ -21,34 +21,56 @@ namespace NEAT.Net.Operators
         public static IEnumerable<GeneCompareType<TValue>> AlignGenes<TValue>(IDictionary<uint, TValue> first, IDictionary<uint, TValue> second)
             where TValue : class, IHistoricalMarking
         {
-            long firstMax = first.Count > 0 ? first.Keys.Max() : -1;
-            long secondMax = second.Count > 0 ? second.Keys.Max() : -1;
-
-            foreach (uint innovation in first.Keys.Union(second.Keys).OrderBy(x => x))
+            uint[] firstKeys = SortedKeys(first), secondKeys = SortedKeys(second);
+            var genes = new List<GeneCompareType<TValue>>(Math.Max(firstKeys.Length, secondKeys.Length));
+            Merge(firstKeys, secondKeys, (innovation, type, inFirst, inSecond) => genes.Add(new GeneCompareType<TValue>
             {
-                TValue firstGene = first.GetValueOrDefault(innovation);
-                TValue secondGene = second.GetValueOrDefault(innovation);
+                First = inFirst ? first[innovation] : null,
+                Second = inSecond ? second[innovation] : null,
+                GeneType = type
+            }));
 
-                GeneType type;
-                if (firstGene != null && secondGene != null)
+            return genes;
+        }
+
+        /// <summary>
+        /// The innovation numbers of the genes in ascending order
+        /// </summary>
+        public static uint[] SortedKeys<TValue>(IDictionary<uint, TValue> genes)
+        {
+            var keys = new uint[genes.Count];
+            genes.Keys.CopyTo(keys, 0);
+            Array.Sort(keys);
+            return keys;
+        }
+
+        /// <summary>
+        /// Visits the innovations of both genomes in ascending order, as one sorted merge of the two key lists: matching
+        /// when both have it, otherwise excess beyond the other genome's highest innovation and disjoint within it
+        /// </summary>
+        public static void Merge(uint[] firstKeys, uint[] secondKeys, Action<uint, GeneType, bool, bool> visit)
+        {
+            long firstMax = firstKeys.Length > 0 ? firstKeys[^1] : -1;
+            long secondMax = secondKeys.Length > 0 ? secondKeys[^1] : -1;
+            int i = 0, j = 0;
+            while (i < firstKeys.Length || j < secondKeys.Length)
+            {
+                if (j == secondKeys.Length || (i < firstKeys.Length && firstKeys[i] < secondKeys[j]))
                 {
-                    type = GeneType.Matching;
+                    uint innovation = firstKeys[i++];
+                    visit(innovation, innovation > secondMax ? GeneType.Excess : GeneType.Disjoint, true, false);
                 }
-                else if (firstGene != null)
+                else if (i == firstKeys.Length || secondKeys[j] < firstKeys[i])
                 {
-                    type = innovation > secondMax ? GeneType.Excess : GeneType.Disjoint;
+                    uint innovation = secondKeys[j++];
+                    visit(innovation, innovation > firstMax ? GeneType.Excess : GeneType.Disjoint, false, true);
                 }
                 else
                 {
-                    type = innovation > firstMax ? GeneType.Excess : GeneType.Disjoint;
+                    visit(firstKeys[i], GeneType.Matching, true, true);
+                    i++;
+                    j++;
                 }
-
-                yield return new GeneCompareType<TValue>
-                {
-                    First = firstGene,
-                    Second = secondGene,
-                    GeneType = type
-                };
             }
         }
 

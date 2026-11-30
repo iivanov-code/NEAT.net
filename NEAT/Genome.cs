@@ -158,20 +158,30 @@ namespace NEAT.Net
             int matchingGenes = 0, disjointGenes = 0, excessGenes = 0;
             float weightDifference = 0f;
 
-            foreach (var gene in GenomeOperations.AlignGenes(Connections, other.Connections))
+            // one sorted merge of the innovation numbers; matching weights are added in ascending innovation order
+            IDictionary<uint, IConnectionGene> mine = Connections, theirs = other.Connections;
+            uint[] firstKeys = GenomeOperations.SortedKeys(mine), secondKeys = GenomeOperations.SortedKeys(theirs);
+            long firstMax = firstKeys.Length > 0 ? firstKeys[^1] : -1;
+            long secondMax = secondKeys.Length > 0 ? secondKeys[^1] : -1;
+            int i = 0, j = 0;
+            while (i < firstKeys.Length || j < secondKeys.Length)
             {
-                switch (gene.GeneType)
+                if (j == secondKeys.Length || (i < firstKeys.Length && firstKeys[i] < secondKeys[j]))
                 {
-                    case GeneType.Matching:
-                        matchingGenes++;
-                        weightDifference += Math.Abs(gene.First.Weight - gene.Second.Weight);
-                        break;
-                    case GeneType.Disjoint:
-                        disjointGenes++;
-                        break;
-                    case GeneType.Excess:
-                        excessGenes++;
-                        break;
+                    if (firstKeys[i++] > secondMax) excessGenes++;
+                    else disjointGenes++;
+                }
+                else if (i == firstKeys.Length || secondKeys[j] < firstKeys[i])
+                {
+                    if (secondKeys[j++] > firstMax) excessGenes++;
+                    else disjointGenes++;
+                }
+                else
+                {
+                    matchingGenes++;
+                    weightDifference += Math.Abs(mine[firstKeys[i]].Weight - theirs[firstKeys[i]].Weight);
+                    i++;
+                    j++;
                 }
             }
 
