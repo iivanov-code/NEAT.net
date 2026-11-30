@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
-using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using NEAT.Net.Abstrations.Enums;
 using NEAT.Net.Abstrations.Interfaces;
 using NEAT.Net.Serialization;
@@ -24,15 +24,6 @@ namespace NEAT.Net
         /// </summary>
         internal const int FormatVersion = 2;
 
-        internal static readonly JsonSerializerOptions JsonOptions = new JsonSerializerOptions
-        {
-            WriteIndented = true,
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-            NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
-            Converters = { new JsonStringEnumConverter() }
-        };
-
         public static void Save(IGenome genome, string filePath)
         {
             ArgumentException.ThrowIfNullOrEmpty(filePath);
@@ -46,7 +37,8 @@ namespace NEAT.Net
             ArgumentNullException.ThrowIfNull(genome);
             ArgumentNullException.ThrowIfNull(stream);
 
-            JsonSerializer.Serialize(stream, new GenomeFileDocument { Format = FormatName, Version = FormatVersion, Genome = ToDocument(genome) }, JsonOptions);
+            JsonSerializer.Serialize(stream, new GenomeFileDocument { Format = FormatName, Version = FormatVersion, Genome = ToDocument(genome) },
+                                     NeatJsonContext.Default.GenomeFileDocument);
         }
 
         public static Genome Load(string filePath)
@@ -59,7 +51,7 @@ namespace NEAT.Net
 
         public static Genome Load(Stream stream)
         {
-            GenomeFileDocument document = Deserialize<GenomeFileDocument>(stream);
+            GenomeFileDocument document = Deserialize(stream, NeatJsonContext.Default.GenomeFileDocument);
 
             if (document == null || !string.Equals(document.Format, FormatName, StringComparison.Ordinal))
                 throw new InvalidDataException("The file is not a NEAT.Net genome");
@@ -69,13 +61,13 @@ namespace NEAT.Net
             return FromDocument(document.Genome);
         }
 
-        internal static T Deserialize<T>(Stream stream)
+        internal static T Deserialize<T>(Stream stream, JsonTypeInfo<T> type)
         {
             ArgumentNullException.ThrowIfNull(stream);
 
             try
             {
-                return JsonSerializer.Deserialize<T>(stream, JsonOptions);
+                return JsonSerializer.Deserialize(stream, type);
             }
             catch (JsonException e)
             {

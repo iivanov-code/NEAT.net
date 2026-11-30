@@ -222,6 +222,10 @@ New mutations of a loaded genome need an innovation generator that knows its inn
 one restored by `LoadCheckpoint`. To continue with different parameters, change `resumed.Settings` after loading.
 The random number sequence is not part of a checkpoint.
 
+Genome and checkpoint files are read and written by JSON code generated at compile time (System.Text.Json source
+generation), without reflection, so they also work in trimmed and native ahead-of-time compiled applications
+(`PublishAot`). The whole library runs in a native build.
+
 `genome.ToNetwork(settings)` turns any genome into an ANN.Net network. Every node uses the activation of its
 gene; `PhenotypeSettings` chooses the input activation, the optimizer, and the activation of genes without one
 (genomes saved by older versions). The network can also be trained with backpropagation and its weights written

@@ -57,12 +57,12 @@ namespace NEAT.Net.Serialization
                 Genomes = genomes
             };
 
-            JsonSerializer.Serialize(stream, document, GenomeSerializer.JsonOptions);
+            JsonSerializer.Serialize(stream, document, NeatJsonContext.Default.CheckpointDocument);
         }
 
         public static CheckpointState Load(Stream stream)
         {
-            CheckpointDocument document = GenomeSerializer.Deserialize<CheckpointDocument>(stream);
+            CheckpointDocument document = GenomeSerializer.Deserialize(stream, NeatJsonContext.Default.CheckpointDocument);
 
             if (document == null || !string.Equals(document.Format, FormatName, StringComparison.Ordinal))
                 throw new InvalidDataException("The file is not a NEAT.Net checkpoint");
