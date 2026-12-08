@@ -71,14 +71,25 @@ namespace NEAT.Net.Networks
         /// </summary>
         public static void ApplyWeights(this IGenome genome, IGraphNetwork network)
         {
+            ApplyWeights(genome, network, float.PositiveInfinity);
+        }
+
+        /// <summary>
+        /// Writes the weights of a network back into the genome like <see cref="ApplyWeights(IGenome, IGraphNetwork)"/>,
+        /// keeping them within [-<paramref name="maxWeight"/>, <paramref name="maxWeight"/>] as mutations do
+        /// (<see cref="NEAT.Net.Abstrations.NeatSettings.MaxWeight"/>)
+        /// </summary>
+        public static void ApplyWeights(this IGenome genome, IGraphNetwork network, float maxWeight)
+        {
             if (genome == null) throw new ArgumentNullException(nameof(genome));
             if (network == null) throw new ArgumentNullException(nameof(network));
+            if (!(maxWeight > 0)) throw new ArgumentOutOfRangeException(nameof(maxWeight), maxWeight, "Must be positive");
 
             foreach (var weight in network.ConnectionWeights)
             {
                 if (genome.Connections.TryGetValue(weight.Key, out IConnectionGene connection))
                 {
-                    connection.Weight = weight.Value;
+                    connection.Weight = Math.Clamp(weight.Value, -maxWeight, maxWeight);
                 }
             }
         }

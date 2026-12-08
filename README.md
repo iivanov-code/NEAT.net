@@ -107,6 +107,56 @@ while it is evaluated (`network.Learn(input)`), and `genome.ApplyWeights(network
 back into the genome (Lamarckian evolution). Every network keeps the state of its neurons, so each evaluation gets
 its own and genomes are scored on every processor as with the other evaluators.
 
+### Evolution with learning (Lamarckian and Baldwinian NEAT)
+
+Derive from `LearningNetworkEvaluator` to train the network of every genome with backpropagation before it is
+scored. NEAT finds the topology and the starting weights, and gradient descent fine-tunes the weights:
+
+```csharp
+class XorEvaluator : LearningNetworkEvaluator
+{
+    public XorEvaluator(IGenome genome, IInnovationGenerator generator)
+        : base(genome, generator, 150, new LifetimeLearningSettings { Epochs = 10, LearningRate = 1f }) { }
+
+    protected override IReadOnlyList<LearningSample> TrainingSamples { get; } = new[]
+    {
+        new LearningSample(new Quad[] { 0, 0 }, new Quad[] { 0 }),
+        new LearningSample(new Quad[] { 0, 1 }, new Quad[] { 1 }),
+        new LearningSample(new Quad[] { 1, 0 }, new Quad[] { 1 }),
+        new LearningSample(new Quad[] { 1, 1 }, new Quad[] { 0 })
+    };
+
+    protected override float EvaluateNetwork(IGraphNetwork network, IGenome genome, LearningResult learning)
+    {
+        float error = 0;
+        for (int i = 0; i < 4; i++) error += Math.Abs(network.Propagate(inputs[i])[0] - targets[i]);
+        return float.IsNaN(error) ? 0 : (4 - error) * (4 - error);
+    }
+}
+```
+
+`LifetimeLearningSettings.Inheritance` chooses what a genome keeps of what its network learned:
+
+- `Lamarckian` (the default) writes the trained weights back into the genome, within `NeatSettings.MaxWeight`, so
+  offspring start from what their parents learned. `FittestGenome.ToNetwork()` is then the trained network.
+- `Baldwinian` leaves the genome's weights as they were born; only the fitness reflects what the network could
+  learn, so evolution favours genomes that learn well. `evaluator.ToTrainedNetwork(genome, out _)` rebuilds the
+  network a genome was scored on.
+
+The networks train one sample after the other, with the loss of `PhenotypeSettings.LossType` and the optimizer of
+`PhenotypeSettings.OptimizerType`, for `Epochs` passes over the samples (in a new random order each pass, from `Seed`),
+or until the mean loss of a pass reaches `TargetLoss`. `LearningResult` gives the epochs trained and the last mean
+loss, so the fitness can also reward networks that learn quickly. Override `Learn` for any other training, for example
+on a loss that is not a fixed target per sample. A genome whose training diverged (a weight became infinite or NaN)
+keeps its weights. Genomes are scored on every processor, and evolution goes exactly the same on any number of
+threads.
+
+On XOR, 150 genomes, the first five seeds: plain NEAT needed 83, 25, 92, 45 and 111 generations; Lamarckian NEAT
+(10 epochs, learning rate 1) needed 22, 25, 16, 36 and 33 (median of ten seeds: 33 against 96; Baldwinian: 68).
+Approximating a smooth function of two inputs on 49 samples, Lamarckian NEAT (5 epochs) reached a mean squared
+error of 0.006 in 60 generations; plain NEAT reached 0.018 in those generations and 0.012 in 400, which took
+longer (12.5 s against 9.4 s for six seeds).
+
 ### Settings
 
 All parameters of a run live in `NeatSettings`. The defaults follow the NEAT paper (see `DefaultConstants`).
@@ -229,4 +279,5 @@ generation), without reflection, so they also work in trimmed and native ahead-o
 `genome.ToNetwork(settings)` turns any genome into an ANN.Net network. Every node uses the activation of its
 gene; `PhenotypeSettings` chooses the input activation, the optimizer, and the activation of genes without one
 (genomes saved by older versions). The network can also be trained with backpropagation and its weights written
-back with `genome.ApplyWeights(network)`.
+back with `genome.ApplyWeights(network)` (or `genome.ApplyWeights(network, settings.MaxWeight)` to keep them within the
+largest weight mutations allow).
