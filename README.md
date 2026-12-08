@@ -157,6 +157,61 @@ Approximating a smooth function of two inputs on 49 samples, Lamarckian NEAT (5 
 error of 0.006 in 60 generations; plain NEAT reached 0.018 in those generations and 0.012 in 400, which took
 longer (12.5 s against 9.4 s for six seeds).
 
+### HyperNEAT
+
+HyperNEAT evolves CPPNs (compositional pattern-producing networks, ordinary NEAT genomes) that paint the weights of a
+much larger network laid out in space, the substrate. The CPPN is queried with the coordinates of the two ends of
+every possible connection and returns its weight, so the weights follow the geometry of the problem (symmetry,
+repetition, locality) and a CPPN of a dozen nodes can describe thousands of connections:
+
+```csharp
+// 5 × 5 inputs fully connected to 5 × 5 outputs: 625 connections and 25 biases
+var substrate = new Substrate(SubstrateLayer.Grid(5, 5), SubstrateLayer.Grid(5, 5));
+
+class ShiftEvaluator : HyperNeatEvaluator
+{
+    public ShiftEvaluator(IGenome cppn, IInnovationGenerator generator, Substrate substrate)
+        : base(cppn, generator, substrate, 150) { }
+
+    protected override float EvaluateNetwork(ICompactNetwork network, IGenome cppn) => Score(network);
+}
+
+var generator = new InnovationGenerator();
+var evaluator = new ShiftEvaluator(substrate.CreateCppn(generator), generator, substrate);
+evaluator.Evaluate();
+ICompactNetwork best = substrate.ToCompactNetwork(evaluator.FittestGenome);
+```
+
+`SubstrateLayer.Grid` and `SubstrateLayer.Line` place nodes from -1 to 1 (extra coordinates, such as the z of a
+layer, can follow), or `new SubstrateLayer(positions)` takes any positions. The first layer holds the inputs, the
+last the outputs, and layers in between are hidden; `LayerConnections` lists the pairs of layers that are fully
+connected (each layer to the next by default; add skip connections such as `new SubstrateConnection(0, 2)`).
+`substrate.ToNetwork(cppn)` builds a trainable ANN.Net network and `ToCompactNetwork(cppn)` the fast inference-only
+one, which the evaluator scores on every processor.
+
+The CPPN gets the coordinates of the source node, of the target node, their differences (`DeltaInputs`) and the
+distance between them (`DistanceInput`). Its outputs are the weight, the bias of the target node (`Biases`, queried
+with the source at the origin) and whether the connection exists (`LinkExpressionOutput`). Weights are the output
+times `MaxWeight` (3 by default). With `LinkExpressionOutput = false` the substrate works like classic HyperNEAT:
+connections whose output is at most `WeightThreshold` in absolute value are left out and the rest are scaled.
+`Substrate.CreateCppnSettings()`, the default of the evaluator, lets hidden CPPN nodes choose between the sigmoid,
+tanh, Gaussian, sine and identity, gives outputs tanh, and mutates weights more finely than plain NEAT (start in
+±1, perturb by up to 0.5).
+
+Patterns of 5 × 5 cells, 150 genomes, HyperNEAT with the defaults on five seeds, direct NEAT on three:
+
+| Task | HyperNEAT | Classic thresholds | Direct NEAT (650 connections) |
+|---|---|---|---|
+| Copy the pattern | solved in 7–22 generations | 1 of 5 solved in 300 | 86–89% of cells (72–79% unseen) after 150, scored on the mean error |
+| Move it one cell right | solved in 54–113 generations | none solved in 300 | 88–90% of cells (77–79% unseen) after 200 |
+
+The HyperNEAT networks were also right on every cell of patterns they were not trained on. With plain NEAT
+weight mutations (start in ±5, perturb by up to 2.5) no run solved a task: neither task with classic thresholds,
+nor moving the pattern with link expression (without the differences). The outputs of the CPPN must stay finely
+balanced over the whole substrate. The evaluator's `Substrate` can be replaced between generations by another
+whose CPPN has the same inputs and outputs, such as a finer grid of the same space; the rules stay in that
+space, so a rule like "connect nodes closer than 0.3" also connects the nearer neighbours of a finer grid.
+
 ### Settings
 
 All parameters of a run live in `NeatSettings`. The defaults follow the NEAT paper (see `DefaultConstants`).
